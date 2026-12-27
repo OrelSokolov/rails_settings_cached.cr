@@ -156,7 +156,7 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           if (Test-Path $vswhere) {
             $libexe = & $vswhere -latest -products * -find "**\bin\Hostx64\x64\lib.exe" |
-              Select-Object -First 1 -ExpandProperty FullName
+              Select-Object -First 1
           }
           if (-not $libexe) {
             $libexe = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\lib.exe" |
