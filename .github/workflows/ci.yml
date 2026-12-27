@@ -151,8 +151,18 @@ jobs:
           New-Item -ItemType Directory -Force -Path $dir | Out-Null
           Invoke-WebRequest -Uri "https://www.sqlite.org/2025/sqlite-dll-win-x64-3500400.zip" -OutFile "$dir\dll.zip"
           Expand-Archive -Path "$dir\dll.zip" -DestinationPath $dir
-          $libexe = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\*\bin\Hostx64\x64\lib.exe" |
-            Select-Object -First 1 -ExpandProperty FullName
+          # locate lib.exe: prefer vswhere (any VS edition/version), fall
+          # back to a glob over all installed Visual Studio roots
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            $libexe = & $vswhere -latest -products * -find "**\bin\Hostx64\x64\lib.exe" |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $libexe) {
+            $libexe = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\*\*\VC\Tools\MSVC\*\bin\Hostx64\x64\lib.exe" |
+              Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (-not $libexe) { throw "lib.exe not found (no Visual Studio C++ tools installed?)" }
           & $libexe "/def:$dir\sqlite3.def" "/machine:x64" "/out:$dir\sqlite3.lib" "/name:sqlite3"
           Add-Content $env:GITHUB_PATH $dir
           Add-Content $env:GITHUB_ENV "LIB=$dir;$env:LIB"
