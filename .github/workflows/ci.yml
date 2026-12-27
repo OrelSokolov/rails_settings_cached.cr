@@ -139,4 +139,21 @@ jobs:
           set -e
           rm -f shard.lock
           shards install
+      # crystal-sqlite3 links `-l sqlite3`: Windows runners ship no
+      # sqlite3.lib, so build one from the official DLL zip (.def) with
+      # the VS lib.exe, and make both the import lib (LIB) and the DLL
+      # (PATH) visible to the linker and the specs.
+      - name: Provide sqlite3 for MSVC linking
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = "$env:RUNNER_TEMP\sqlite3"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Invoke-WebRequest -Uri "https://www.sqlite.org/2025/sqlite-dll-win-x64-3500400.zip" -OutFile "$dir\dll.zip"
+          Expand-Archive -Path "$dir\dll.zip" -DestinationPath $dir
+          $libexe = Get-ChildItem "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\MSVC\*\bin\Hostx64\x64\lib.exe" |
+            Select-Object -First 1 -ExpandProperty FullName
+          & $libexe "/def:$dir\sqlite3.def" "/machine:x64" "/out:$dir\sqlite3.lib" "/name:sqlite3"
+          Add-Content $env:GITHUB_PATH $dir
+          Add-Content $env:GITHUB_ENV "LIB=$dir;$env:LIB"
       - run: crystal spec
