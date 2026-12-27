@@ -1,0 +1,142 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Library "build": type-check the shard and every spec file for each
+  # desktop target. --no-codegen needs no cross toolchain, only the
+  # target-specific stdlib bindings (flags like :windows / :darwin).
+  compile:
+    name: Compile ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-linux-gnu
+          - aarch64-linux-gnu
+          - x86_64-apple-darwin
+          - aarch64-apple-darwin
+          - x86_64-pc-windows-msvc
+          - aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+      - name: Install shards
+        run: |
+          set -e
+          # the committed shard.lock pins path: deps (sibling checkouts);
+          # on CI resolve shard.yml from GitHub instead
+          rm -f shard.lock
+          shards install
+      - name: Type-check shard and specs
+        run: |
+          set -e
+          crystal build --no-codegen --target "${{ matrix.target }}" src/rails_settings_cached.cr
+          for spec in spec/*_spec.cr; do
+            crystal build --no-codegen --target "${{ matrix.target }}" "$spec"
+          done
+
+  # Full 141-example suite against PostgreSQL — Linux via a service
+  # container (the only OS that supports them on Actions).
+  spec-linux:
+    name: Spec on Linux (crystal ${{ matrix.crystal }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        crystal: [latest, "1.21"] # 1.21 = minimum from shard.yml
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: crails_rsc_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      RSC_TEST_URL: postgres://postgres:postgres@localhost:5432/crails_rsc_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: ${{ matrix.crystal }}
+      - name: Install shards
+        run: |
+          set -e
+          rm -f shard.lock
+          shards install
+      - run: crystal spec
+
+  # macOS: official Homebrew PostgreSQL, started with trust auth.
+  spec-macos:
+    name: Spec on macOS
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      RSC_TEST_URL: postgres://postgres@localhost:5432/crails_rsc_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+      - name: Start PostgreSQL
+        run: |
+          set -e
+          brew install postgresql@16
+          PGBIN="$(brew --prefix postgresql@16)/bin"
+          "$PGBIN/initdb" -D "$RUNNER_TEMP/pgdata" -U postgres -A trust -E UTF8
+          "$PGBIN/pg_ctl" -D "$RUNNER_TEMP/pgdata" -l "$RUNNER_TEMP/pg.log" -o "-p 5432" -w start
+          "$PGBIN/createdb" -U postgres -h localhost crails_rsc_test
+      - name: Install shards
+        run: |
+          set -e
+          rm -f shard.lock
+          shards install
+      - run: crystal spec
+
+  # Windows: self-contained PostgreSQL binaries zip (no service, no
+  # password — trust auth), same initdb/pg_ctl flow as the macOS job.
+  spec-windows:
+    name: Spec on Windows
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RSC_TEST_URL: postgres://postgres@localhost:5432/crails_rsc_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+      - name: Start PostgreSQL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = "$env:RUNNER_TEMP\pg.zip"
+          Invoke-WebRequest -Uri "https://get.enterprisedb.com/postgresql/postgresql-16.4-1-windows-x64-binaries.zip" -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\pg"
+          $pg = "$env:RUNNER_TEMP\pg\pgsql\bin"
+          & "$pg\initdb.exe" -D "$env:RUNNER_TEMP\pgdata" -U postgres -A trust -E UTF8
+          & "$pg\pg_ctl.exe" -D "$env:RUNNER_TEMP\pgdata" -l "$env:RUNNER_TEMP\pg.log" -o "-p 5432" -w start
+          & "$pg\createdb.exe" -U postgres -h localhost crails_rsc_test
+      - name: Install shards
+        shell: bash
+        run: |
+          set -e
+          rm -f shard.lock
+          shards install
+      - run: crystal spec

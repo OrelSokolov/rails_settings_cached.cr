@@ -1,0 +1,48 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  # A source shard: verify the suite, then attach the source archive to a
+  # GitHub Release (the tag itself is what `shards` resolves).
+  release:
+    name: Verify & publish ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: crails_rsc_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      RSC_TEST_URL: postgres://postgres:postgres@localhost:5432/crails_rsc_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: crystal-lang/install-crystal@v1
+      - name: Install shards
+        run: |
+          set -e
+          rm -f shard.lock
+          shards install
+      - name: Run spec suite
+        run: crystal spec
+      - name: Package source archive
+        run: git archive --format=tar.gz -o "rails_settings_cached_cr-${{ github.ref_name }}.tar.gz" HEAD
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: rails_settings_cached_cr-*.tar.gz
+          generate_release_notes: true

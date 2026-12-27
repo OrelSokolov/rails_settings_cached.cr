@@ -1,5 +1,8 @@
 # rails_settings_cached.cr
 
+[![CI](https://github.com/OrelSokolov/rails_settings_cached.cr/actions/workflows/ci.yml/badge.svg)](https://github.com/OrelSokolov/rails_settings_cached.cr/actions/workflows/ci.yml)
+[![Release](https://github.com/OrelSokolov/rails_settings_cached.cr/actions/workflows/release.yml/badge.svg)](https://github.com/OrelSokolov/rails_settings_cached.cr/actions/workflows/release.yml)
+
 A Crystal port of [huacnlee/rails-settings-cached](https://github.com/huacnlee/rails-settings-cached)
 **2.9.5** — cached, database-backed application settings as typed fields
 on a `settings (var, value)` table. Values are stored as YAML
