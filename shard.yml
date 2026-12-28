@@ -13,7 +13,7 @@ authors:
 dependencies:
   active_record_cr:
     github: OrelSokolov/active_record.cr
-    version: ~> 0.1.0
+    version: ~> 0.1 # 0.1.x и 0.2.x: ~> 0.1.0 не резолвился с приложениями на 0.2
   # Используется напрямую (ActiveSupport::Cache) — объявляем явно;
   # источник совпадает с транзитивным через active_record_cr.
   active_support_cr:
