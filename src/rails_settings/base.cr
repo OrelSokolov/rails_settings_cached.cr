@@ -269,12 +269,22 @@ module RailsSettings
             __rs_fields.find { |f| f.key == k }
           end
 
+          # Адаптер-агностичная проверка, по форме — как
+          # ActiveRecord::Migration#table_exists? (SQLite → sqlite_master
+          # + `?`; PostgreSQL → information_schema + `$1`). PG-only-запрос
+          # валил SQLite-приложения: information_schema не существует →
+          # исключение → rescue → false, и каждое чтение настройки
+          # отдавало дефолт с WARNING.
           def self.table_exists? : Bool
-            ActiveRecord::Base.connection.query_one?(
-              "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1)",
-              table_name,
-              as: Bool
-            ) || false
+            if ActiveRecord::Base.sqlite?
+              ActiveRecord::Base.connection.query_one?(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+                args: [table_name], as: Int32) ? true : false
+            else
+              ActiveRecord::Base.connection.query_one?(
+                "SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = $1 LIMIT 1",
+                args: [table_name], as: Int32) ? true : false
+            end
           rescue ex
             false
           end
